@@ -10,7 +10,7 @@ This repository contains Python code to compute the Bayesian average of Steam ga
 
 ## Requirements
 
-- Install the latest version of [Python 3.X](https://www.python.org/downloads/).
+- Install [Python 3.15](https://www.python.org/downloads/) or later.
 
 - Install the required packages:
 
@@ -25,6 +25,8 @@ pip install -r requirements.txt
 ```bash
 python compute_bayesian_average.py
 ```
+
+The script prints the rankings of games, developers, and publishers, and exports the game database (including Bayesian averages) to `data/game_data.json`, for reuse in other projects.
 
 ## Vocabulary
 
