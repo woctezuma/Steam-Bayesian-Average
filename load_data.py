@@ -1,10 +1,15 @@
 import pathlib
 from pathlib import Path
+from typing import Any
 
 import steamspypi.api
 
+SteamSpyData = dict[str, dict[str, Any]]
+SteamDBData = dict[int, dict[str, Any]]
+FilteredData = dict[int, dict[str, Any]]
 
-def get_data_path():
+
+def get_data_path() -> str:
     data_path = 'data/'
 
     pathlib.Path(data_path).mkdir(parents=True, exist_ok=True)
@@ -12,13 +17,13 @@ def get_data_path():
     return data_path
 
 
-def get_steamdb_filename():
+def get_steamdb_filename() -> str:
     data_filename = get_data_path() + 'steamdb.txt'
 
     return data_filename
 
 
-def get_steamspy_filename():
+def get_steamspy_filename() -> str:
     data_filename = (
         steamspypi.get_data_folder() + steamspypi.get_cached_database_filename()
     )
@@ -26,7 +31,7 @@ def get_steamspy_filename():
     return data_filename
 
 
-def load_steamdb_data(verbose=False):
+def load_steamdb_data(verbose: bool = False) -> SteamDBData:
     steamdb_filename = get_steamdb_filename()
 
     with Path(steamdb_filename).open(encoding='utf8') as f:
@@ -59,12 +64,12 @@ def load_steamdb_data(verbose=False):
     return data
 
 
-def load_steamspy_data():
+def load_steamspy_data() -> SteamSpyData:
     data = steamspypi.load()
     return data
 
 
-def load_filtered_data(verbose=False):
+def load_filtered_data(verbose: bool = False) -> FilteredData:
     # Objectives:
     # - store app_ids as integers instead of strings.
     # - skip games with no review,
@@ -101,7 +106,7 @@ def load_filtered_data(verbose=False):
     return data
 
 
-def compare_data(verbose=False):
+def compare_data(verbose: bool = False) -> bool:
     steamdb_data = load_steamdb_data()
     steamdb_app_ids = set(steamdb_data.keys())
 
@@ -161,7 +166,7 @@ def compare_data(verbose=False):
     return True
 
 
-def main():
+def main() -> bool:
     steamdb_data = load_steamdb_data()
 
     print('[SteamDB] number of games = ' + str(len(steamdb_data)))
