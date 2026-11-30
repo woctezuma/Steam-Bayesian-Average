@@ -1,72 +1,41 @@
-def simplify_comma_separated_string(text):
-    # The issue is SteamSpy provides the list of developers and publishers as a string, in which commas are separators.
+import re
 
-    # One attempt to deal with this issue is simplify_string(), but it is not satisfactory.
-    # This leads to wrong hyperlinks when displaying the ranking:
-    # - correct link: https://store.steampowered.com/search/?developer=CAPCOM%20CO.%2C%20LTD.
-    # - wrong link: https://store.steampowered.com/search/?developer=CAPCOM%20Co.
-    # - trade-off: https://store.steampowered.com/search/?term=CAPCOM%20Co.
+# Legal-entity suffixes which may follow a comma inside a single name,
+# e.g. the comma in "CAPCOM CO., LTD." is part of the name, not a separator.
+# The trailing (?![A-Za-z]) prevents matching a suffix in the middle of a word,
+# e.g. "Inc" inside "Incredible" or "CO" inside "Cool".
+_LEGAL_SUFFIX_PATTERN = (
+    r'(?:INC|LLC|LTD|L\.T\.D\.|CO|CORP|CORPORATION|PLC|BV|B\.V\.|NV|SA|S\.A\.|'
+    r'S\.L\.|S\.R\.L\.|S\.R\.O\.|A\.S\.|GMBH|AG|OY|AB|SE|KK|PTY|PTE)(?![A-Za-z])'
+)
 
-    # TODO deal with developers and publishers whose names contain a comma,
-    # e.g. 'CAPCOM CO., LTD.' should not become 'CAPCOM CO.'
+# A comma acts as a separator only when the next word is NOT a legal-entity suffix.
+# NB: the whitespace and the suffix check are inside a single lookahead, so that
+# the regex engine cannot backtrack to a shorter whitespace match and wrongly split.
+_SEPARATOR = re.compile(
+    r',(?=\s*(?!' + _LEGAL_SUFFIX_PATTERN + r')\S)\s*',
+    re.IGNORECASE,
+)
 
-    return text
-
-
-def simplify_string(text):
-    # Strings with commas which are not used as separators
-    text = text.replace(', INC', ' INC')
-    text = text.replace(', Inc', ' Inc')
-    text = text.replace(', LLC', ' LLC')
-    text = text.replace(', Ltd', ' Ltd')
-    text = text.replace(', S.L.', ' S.L.')
-    text = text.replace(', a.s.', ' a.s.')
-    text = text.replace(', inc', ' inc')
-    text = text.replace(', s.r.o.', ' s.r.o.')
-    text = text.replace('CO.,', 'CO.')
-    text = text.replace('Co.,', 'Co.')
-    text = text.replace('Oh, ', 'Oh ')
-    text = text.replace('co.,', 'co.')
-
-    # Strings with unnecessary information, which would lead to the same dev appearing under different names
-    text = text.replace(' - ', ' ')
-    text = text.replace(' and ', ' ')
-    text = text.replace('&', '')
-    text = text.replace('/', ' ')
-    text = text.replace('amp;', '')
-
-    text = text.replace('(Mac', '')
-    text = text.replace('Linux)', '')
-    text = text.replace('Linux, ', ' ')
-    text = text.replace('Mac, ', ' ')
-    text = text.replace('PC Port', '')
-    text = text.replace('Windows Update', '')
-
-    text = text.replace('(Developments)', '')
-    text = text.replace('(Linux)', '')
-    text = text.replace('(Mac)', '')
-    text = text.replace('(Some Models)', '')
-    text = text.replace('(art)', '')
-    text = text.replace('(co-designer)', '')
-    text = text.replace('(creator)', '')
-    text = text.replace('(dev)', '')
-    text = text.replace('(original release)', '')
-
-    text = text.replace('(', '')
-    text = text.replace(')', '')
-    while '  ' in text:
-        text = text.replace('  ', ' ')
-
-    return text
+_DANGLING_SUFFIX = re.compile(r'^' + _LEGAL_SUFFIX_PATTERN + r'\.?$', re.IGNORECASE)
 
 
-def main():
+def split_comma_separated_string(text: str) -> list[str]:
+    # SteamSpy provides the list of developers and publishers as a single string,
+    # in which commas are usually separators, except inside names such as "CAPCOM CO., LTD.".
+    return [item.strip(' ,') for item in _SEPARATOR.split(text) if item.strip(' ,')]
+
+
+def is_dangling_suffix(name: str) -> bool:
+    # Detect leftover fragments such as "LTD.", which indicate that a name was wrongly split.
+    return _DANGLING_SUFFIX.match(name) is not None
+
+
+def main() -> bool:
     # noinspection SpellCheckingInspection
-    input_text = 'Konami Digital Entertainment  Co., Ltd'
+    input_text = 'Valve, CAPCOM CO., LTD., Hidden Path Entertainment'
 
-    simplified_text = simplify_string(input_text)
-
-    print(simplified_text)
+    print(split_comma_separated_string(input_text))
 
     return True
 
