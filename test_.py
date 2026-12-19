@@ -1,4 +1,6 @@
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import steamspypi
@@ -37,6 +39,32 @@ FAKE_STEAMSPY_DATA = {
     },
 }
 
+FAKE_STEAMDB_DATA = {
+    10: {
+        'name': 'Game A',
+        'positive': 900,
+        'negative': 100,
+        'rating': 90.0,
+    },
+    20: {
+        'name': 'Game B (renamed)',
+        'positive': 800,
+        'negative': 200,
+        'rating': 80.0,
+    },
+    40: {
+        'name': 'Game D',
+        'positive': 50,
+        'negative': 50,
+        'rating': 50.0,
+    },
+}
+
+FAKE_STEAMDB_TEXT = """AppID Name Positive Negative Rating
+10 Game A 1,000 100 90.9%
+20 Game B 800 200 80%
+"""
+
 
 def load_fake_filtered_data() -> load_data.FilteredData:
     with mock.patch.object(
@@ -49,17 +77,57 @@ def load_fake_filtered_data() -> load_data.FilteredData:
 
 class TestLoadDataMethods(unittest.TestCase):
     def test_get_data_path(self):
-        self.assertEqual(load_data.get_data_path(), 'data/')
+        with mock.patch.object(load_data.pathlib.Path, 'mkdir') as mocked_mkdir:
+            self.assertEqual(load_data.get_data_path(), 'data/')
+
+        mocked_mkdir.assert_called_once_with(parents=True, exist_ok=True)
 
     def test_get_steamdb_filename(self):
-        self.assertEqual(load_data.get_steamdb_filename(), 'data/steamdb.txt')
+        with mock.patch.object(
+            load_data,
+            'get_data_path',
+            return_value='data/',
+        ) as mocked_get_data_path:
+            self.assertEqual(load_data.get_steamdb_filename(), 'data/steamdb.txt')
+
+        mocked_get_data_path.assert_called_once_with()
 
     def test_get_steamspy_filename(self):
-        filename = load_data.get_steamspy_filename()
-        self.assertRegex(filename, r'^data/\d{8}_steamspy\.json$')
+        with (
+            mock.patch.object(steamspypi, 'get_data_folder', return_value='data/'),
+            mock.patch.object(
+                steamspypi,
+                'get_cached_database_filename',
+                return_value='20261219_steamspy.json',
+            ),
+        ):
+            self.assertEqual(
+                load_data.get_steamspy_filename(),
+                'data/20261219_steamspy.json',
+            )
 
     def test_load_steamdb_data(self):
-        self.assertGreater(len(load_data.load_steamdb_data(verbose=True)), 0)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            filename = Path(temp_dir) / 'steamdb.txt'
+            filename.write_text(FAKE_STEAMDB_TEXT, encoding='utf8')
+            with mock.patch.object(
+                load_data,
+                'get_steamdb_filename',
+                return_value=str(filename),
+            ):
+                data = load_data.load_steamdb_data(verbose=True)
+
+        self.assertEqual(len(data), 2)
+        self.assertEqual(
+            data[10],
+            {
+                'name': 'Game A',
+                'positive': 1000,
+                'negative': 100,
+                'rating': 90.9,
+            },
+        )
+        self.assertEqual(data[20]['name'], 'Game B')
 
     def test_load_steamspy_data(self):
         with mock.patch.object(
@@ -80,18 +148,32 @@ class TestLoadDataMethods(unittest.TestCase):
         self.assertEqual(filtered_data[10]['name'], 'Game A')
 
     def test_compare_data(self):
-        with mock.patch.object(
-            load_data,
-            'load_steamspy_data',
-            return_value=FAKE_STEAMSPY_DATA,
+        with (
+            mock.patch.object(
+                load_data,
+                'load_steamdb_data',
+                return_value=FAKE_STEAMDB_DATA,
+            ),
+            mock.patch.object(
+                load_data,
+                'load_steamspy_data',
+                return_value=FAKE_STEAMSPY_DATA,
+            ),
         ):
             self.assertTrue(load_data.compare_data(verbose=True))
 
     def test_main(self):
-        with mock.patch.object(
-            load_data,
-            'load_steamspy_data',
-            return_value=FAKE_STEAMSPY_DATA,
+        with (
+            mock.patch.object(
+                load_data,
+                'load_steamdb_data',
+                return_value=FAKE_STEAMDB_DATA,
+            ),
+            mock.patch.object(
+                load_data,
+                'load_steamspy_data',
+                return_value=FAKE_STEAMSPY_DATA,
+            ),
         ):
             self.assertTrue(load_data.main())
 
@@ -180,13 +262,70 @@ class TestComputeBayesianAverageMethods(unittest.TestCase):
             ),
         )
 
+    def test_compute_game_raw_score_rejects_zero_votes(self):
+        game = {'positive': 0, 'negative': 0}
+
+        with self.assertRaisesRegex(ValueError, 'at least one review'):
+            compute_bayesian_average.compute_game_raw_score(game)
+
+    def test_compute_dev_raw_score_rejects_empty_scores(self):
+        with self.assertRaisesRegex(ValueError, 'at least one game score'):
+            compute_bayesian_average.compute_dev_raw_score({'scores': []})
+
+    def test_choose_prior_rejects_empty_data(self):
+        with self.assertRaisesRegex(ValueError, 'empty data'):
+            compute_bayesian_average.choose_prior({})
+
+    def test_choose_prior_rejects_zero_vote_games(self):
+        data = {10: {'positive': 0, 'negative': 0}}
+
+        with self.assertRaisesRegex(ValueError, 'at least one vote'):
+            compute_bayesian_average.choose_prior(data)
+
+    def test_choose_prior_rejects_empty_grouped_scores(self):
+        data = {'Valve': {'scores': []}}
+
+        with self.assertRaisesRegex(ValueError, 'at least one vote'):
+            compute_bayesian_average.choose_prior(data, keyword='developers')
+
     def test_main(self):
-        with mock.patch.object(
-            compute_bayesian_average,
-            'load_filtered_data',
-            side_effect=lambda verbose=False: load_fake_filtered_data(),
+        with (
+            mock.patch.object(
+                compute_bayesian_average,
+                'load_filtered_data',
+                side_effect=lambda verbose=False: load_fake_filtered_data(),
+            ),
+            mock.patch.object(compute_bayesian_average, 'Path') as mocked_path,
         ):
             self.assertTrue(compute_bayesian_average.main(verbose=True))
+
+        mocked_path.assert_called_once_with('data/game_data.json')
+        mocked_path.return_value.open.assert_called_once_with('w', encoding='utf8')
+
+    def test_main_computes_game_ranking_once(self):
+        with (
+            mock.patch.object(
+                compute_bayesian_average,
+                'load_filtered_data',
+                return_value={},
+            ),
+            mock.patch.object(
+                compute_bayesian_average,
+                'run_bayesian_average_workflow',
+                return_value=({}, {}, []),
+            ) as mocked_workflow,
+            mock.patch.object(
+                compute_bayesian_average,
+                'compute_grouped_ranking',
+                return_value=({}, {}),
+            ) as mocked_grouped_ranking,
+            mock.patch.object(compute_bayesian_average, 'report_ranking'),
+            mock.patch.object(compute_bayesian_average, 'Path'),
+        ):
+            self.assertTrue(compute_bayesian_average.main())
+
+        mocked_workflow.assert_called_once()
+        self.assertEqual(mocked_grouped_ranking.call_count, 6)
 
 
 if __name__ == '__main__':
