@@ -10,7 +10,7 @@ This repository contains Python code to compute the Bayesian average of Steam ga
 
 ## Requirements
 
-- Install [Python 3.15](https://www.python.org/downloads/) or later.
+- Install [Python 3.13](https://www.python.org/downloads/) or later.
 
 - Install the required packages:
 

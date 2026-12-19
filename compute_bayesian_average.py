@@ -20,7 +20,11 @@ def compute_game_increment_value(game: dict[str, Any]) -> int:
 
 
 def compute_game_raw_score(game: dict[str, Any]) -> float:
-    raw_score = game['positive'] / (game['positive'] + game['negative'])
+    num_votes = game['positive'] + game['negative']
+    if num_votes <= 0:
+        raise ValueError('A game must have at least one review.')
+
+    raw_score = game['positive'] / num_votes
 
     return raw_score
 
@@ -38,6 +42,9 @@ def compute_dev_increment_value(dev: dict[str, Any]) -> float:
 
 
 def compute_dev_raw_score(dev: dict[str, Any]) -> float:
+    if len(dev['scores']) == 0:
+        raise ValueError('A developer or publisher must have at least one game score.')
+
     raw_score = np.mean(dev['scores'])
 
     return raw_score
@@ -53,6 +60,9 @@ def choose_prior(
     data: dict[Any, dict[str, Any]],
     keyword: str | None = None,
 ) -> Prior:
+    if not data:
+        raise ValueError('Cannot choose a prior from empty data.')
+
     if keyword is None:
         list_increment_values = [
             compute_game_increment_value(game) for game in data.values()
@@ -63,6 +73,9 @@ def choose_prior(
             compute_dev_increment_value(dev) for dev in data.values()
         ]
         list_num_votes = [compute_dev_num_votes(dev) for dev in data.values()]
+
+    if any(num_votes <= 0 for num_votes in list_num_votes):
+        raise ValueError('Every element must have at least one vote.')
 
     prior: Prior = {}
     prior['raw_score'] = np.sum(list_increment_values) / np.sum(list_num_votes)
@@ -371,7 +384,12 @@ def main(verbose: bool = False) -> bool:
         'the most established',
     ]:
         for keyword in ['developers', 'publishers']:
-            run_bayesian_average_workflow(enhanced_data, keyword, criterion)
+            grouped_data, prior = compute_grouped_ranking(
+                enhanced_data,
+                keyword,
+                criterion,
+            )
+            report_ranking(grouped_data, keyword, criterion, prior)
 
     return True
 
